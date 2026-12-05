@@ -1,170 +1,719 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>CHINA NORTHERN | 虚拟中国北方航空</title>
-    
-    <!-- 这里修改为引用 logo1.png 作为浏览器标签页图标 -->
-    <link rel="icon" type="image/png" href="logo1.png">
-    
-    <script src="https://cdn.tailwindcss.com"></script>
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
-    <style>
-        @import url('https://fonts.googleapis.com/css2?family=Oswald:wght@600&family=Noto+Sans+SC:wght@400;700&display=swap');
-        
-        :root { 
-            --northern-skyblue: #87CEEB; 
-            --northern-navy: #0047ab; 
-        }
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>FBW 驾驶舱起降手感维持器 (A321 / A330)</title>
+<style>
+  * {
+    margin: 0; padding: 0; box-sizing: border-box;
+    -webkit-touch-callout: none; -webkit-user-select: none; user-select: none;
+  }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #070b10; font-family: -apple-system, BlinkMacSystemFont, "SF Mono", Menlo, monospace;
+    overscroll-behavior: none; touch-action: none; color: #e6fff2;
+  }
+  #canvas { display: block; width: 100%; height: 100%; }
 
-        body { 
-            background-color: #f4f7f9; 
-            font-family: 'Noto Sans SC', sans-serif; 
-        }
+  /* 驾驶舱遮光板与窗框极简轮廓 */
+  #glareshield {
+    position: fixed; left: 0; right: 0; bottom: 0; height: 13vh;
+    background: linear-gradient(to top, #05070a 68%, rgba(10, 15, 22, 0.85) 92%, transparent 100%);
+    border-top: 1px solid rgba(120, 160, 190, 0.22);
+    pointer-events: none; z-index: 4;
+  }
+  #glareshield::before {
+    content: "FLIGHT DECK  //  FBW NORMAL LAW";
+    position: absolute; top: 8px; left: 50%; transform: translateX(-50%);
+    font-size: 10px; letter-spacing: 2px; color: rgba(160, 200, 225, 0.35);
+  }
 
-        /* 复古硬核边框 */
-        .retro-border { 
-            border: 2px solid var(--northern-navy); 
-            box-shadow: 8px 8px 0px rgba(0, 71, 171, 0.1); 
-        }
+  /* 中心 PFD 姿态与俯仰梯尺 */
+  #pfd-center-wrap {
+    position: fixed; top: 46%; left: 50%; transform: translate(-50%, -50%);
+    width: 240px; height: 190px; pointer-events: none; z-index: 5; overflow: hidden;
+  }
+  #pfd-horizon-group {
+    position: absolute; left: 50%; top: 50%; width: 220px; height: 180px;
+    margin-left: -110px; margin-top: -90px; transform-origin: center center;
+  }
+  .pitch-bar {
+    position: absolute; left: 50%; width: 76px; height: 1px;
+    margin-left: -38px; background: rgba(0, 255, 136, 0.45);
+  }
+  .pitch-label {
+    position: absolute; right: -28px; top: -7px; font-size: 9px;
+    color: rgba(0, 255, 136, 0.7);
+  }
+  #fd-aircraft-symbol {
+    position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: 90px; height: 18px;
+  }
+  #fd-aircraft-symbol::before {
+    content: ""; position: absolute; left: 0; top: 7px; width: 28px; height: 3px;
+    background: #ffcc00; box-shadow: 62px 0 0 #ffcc00;
+  }
+  #fd-aircraft-symbol::after {
+    content: ""; position: absolute; left: 42px; top: 4px; width: 6px; height: 6px;
+    border: 1.5px solid #ffcc00;
+  }
 
-        /* 顶部蓝白相间条纹 */
-        .header-stripe { 
-            background: repeating-linear-gradient(
-                -45deg, 
-                #0047ab, #0047ab 10px, 
-                #87CEEB 10px, #87CEEB 20px
-            ); 
-        }
+  /* 左上角机型与场景控制 */
+  #top-left {
+    position: fixed; top: max(10px, env(safe-area-inset-top)); left: 12px;
+    z-index: 10; display: flex; flex-direction: column; gap: 6px;
+  }
+  .btn-row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .btn {
+    background: rgba(10, 20, 28, 0.78); border: 1px solid rgba(0, 255, 136, 0.4);
+    color: #00ff88; padding: 5px 9px; font-size: 11px; border-radius: 5px;
+    font-family: inherit; cursor: pointer; backdrop-filter: blur(4px);
+  }
+  .btn.active { background: #00ff88; color: #06100b; font-weight: 700; }
+  .btn-amber { border-color: rgba(255, 204, 0, 0.55); color: #ffcc00; }
+  .btn-cyan { border-color: rgba(80, 210, 255, 0.55); color: #50d2ff; }
 
-        .font-oswald { font-family: 'Oswald', sans-serif; }
-    </style>
+  #phase-banner {
+    font-size: 11px; line-height: 1.45; color: #a8f5d0;
+    background: rgba(6, 12, 18, 0.72); padding: 5px 8px; border-radius: 5px;
+    border-left: 2.5px solid #00ff88; max-width: 275px; pointer-events: none;
+  }
+
+  /* 右上角真实飞行参数带（SPD / ALT / V/S / ATT / HDG） */
+  #flight-tape {
+    position: fixed; top: max(10px, env(safe-area-inset-top)); right: 12px;
+    z-index: 10; display: grid; grid-template-columns: repeat(3, auto); gap: 6px 10px;
+    background: rgba(6, 12, 18, 0.78); border: 1px solid rgba(0, 255, 136, 0.28);
+    border-radius: 6px; padding: 7px 10px; font-size: 11px; pointer-events: none;
+  }
+  .param-box { min-width: 68px; }
+  .param-label { font-size: 9px; color: rgba(180, 220, 205, 0.65); }
+  .param-val { font-size: 13px; font-weight: 700; color: #00ff88; }
+  .param-sub { font-size: 9px; color: #ffcc00; }
+
+  /* 左下侧杆 */
+  #stick-zone {
+    position: fixed; left: 22px; bottom: max(22px, env(safe-area-inset-bottom));
+    width: 124px; height: 124px; border-radius: 50%; z-index: 10;
+    background: radial-gradient(circle, rgba(255,255,255,0.04) 0%, rgba(0,255,136,0.08) 100%);
+    border: 1.5px solid rgba(0, 255, 136, 0.35); pointer-events: none;
+  }
+  #stick-zone::before, #stick-zone::after {
+    content: ''; position: absolute; background: rgba(0, 255, 136, 0.2);
+  }
+  #stick-zone::before { top: 50%; left: 10%; right: 10%; height: 1px; }
+  #stick-zone::after { left: 50%; top: 10%; bottom: 10%; width: 1px; }
+  #knob {
+    position: absolute; left: 50%; top: 50%; width: 26px; height: 26px;
+    margin-left: -13px; margin-top: -13px; border-radius: 50%;
+    background: rgba(0, 255, 136, 0.5); border: 2px solid #00ff88;
+  }
+
+  /* 右下油门/速度目标滑杆 */
+  #thr-control {
+    position: fixed; right: 20px; bottom: max(24px, env(safe-area-inset-bottom));
+    z-index: 10; display: flex; flex-direction: column; align-items: center; gap: 4px;
+    background: rgba(6, 12, 18, 0.8); border: 1px solid rgba(80, 210, 255, 0.35);
+    border-radius: 8px; padding: 8px 10px; pointer-events: auto;
+  }
+  #thr-label { font-size: 10px; color: #50d2ff; font-weight: 700; }
+  #thr-slider {
+    writing-mode: vertical-lr; direction: rtl;
+    width: 24px; height: 92px; accent-color: #50d2ff; cursor: pointer;
+  }
+  #thr-val { font-size: 10px; color: #d8f4ff; }
+
+  #bottom-hint {
+    position: fixed; left: 50%; bottom: max(6px, env(safe-area-inset-bottom));
+    transform: translateX(-50%); z-index: 9; font-size: 10px;
+    color: rgba(210, 235, 225, 0.45); pointer-events: none; white-space: nowrap;
+  }
+</style>
 </head>
-<body class="min-h-screen flex flex-col items-center py-12 px-4">
+<body>
+<canvas id="canvas"></canvas>
 
-    <!-- 顶部装饰条 -->
-    <div class="fixed top-0 left-0 w-full header-stripe h-2"></div>
+<div id="glareshield"></div>
 
-    <div class="max-w-5xl w-full">
-        
-        <!-- HEADER: 品牌与运行代码布局 -->
-        <header class="flex flex-col md:flex-row items-center justify-between border-b-4 border-blue-900 pb-8 mb-12 gap-8">
-            
-            <!-- 左侧：Logo (品牌核心使用 logo.png) -->
-            <div class="flex-shrink-0">
-                <img src="logo.png" alt="China Northern Airlines" class="h-16 md:h-20 w-auto object-contain">
-            </div>
+<div id="pfd-center-wrap">
+  <div id="pfd-horizon-group">
+    <div class="pitch-bar" style="top: 30px;"><span class="pitch-label">+15°</span></div>
+    <div class="pitch-bar" style="top: 50px;"><span class="pitch-label">+10°</span></div>
+    <div class="pitch-bar" style="top: 70px;"><span class="pitch-label">+5°</span></div>
+    <div class="pitch-bar" style="top: 90px; width: 110px; margin-left: -55px; background: rgba(0,255,136,0.75);"></div>
+    <div class="pitch-bar" style="top: 110px;"><span class="pitch-label">-5°</span></div>
+    <div class="pitch-bar" style="top: 130px;"><span class="pitch-label">-10°</span></div>
+  </div>
+  <div id="fd-aircraft-symbol"></div>
+</div>
 
-            <!-- 中间：航司身份说明 -->
-            <div class="flex flex-col items-center text-center">
-                <div class="flex items-center gap-3 mb-1">
-                    <span class="text-3xl md:text-4xl font-black text-blue-900 tracking-tighter font-oswald italic uppercase">Virtual Operations</span>
-                </div>
-                <div class="flex items-center gap-2">
-                    <span class="bg-blue-900 text-white px-3 py-0.5 text-[10px] font-bold tracking-widest uppercase">Vatsim Network</span>
-                    <span class="text-blue-900 font-bold text-[10px] uppercase tracking-widest">Division China</span>
-                </div>
-            </div>
+<div id="top-left">
+  <div class="btn-row">
+    <button id="btn-a321" class="btn active">ToLiss A321</button>
+    <button id="btn-a330" class="btn">JAR A330</button>
+  </div>
+  <div class="btn-row">
+    <button id="btn-takeoff" class="btn btn-amber">跑道起飞</button>
+    <button id="btn-approach" class="btn btn-cyan">5nm 进近</button>
+    <button id="btn-level" class="btn">改平</button>
+  </div>
+  <div id="phase-banner">
+    状态：<strong id="phaseText">RUNWAY ROLL</strong><br>
+    <span id="tdInfo">推油门加速至 VR 拉杆起飞</span>
+  </div>
+</div>
 
-            <!-- 右侧：呼号与代码 (类似登机牌设计) -->
-            <div class="flex items-center border-2 border-blue-900 overflow-hidden rounded-sm">
-                <div class="bg-blue-900 text-white px-5 py-3 flex flex-col items-center justify-center">
-                    <span class="text-[10px] uppercase font-bold leading-none mb-1 opacity-80">ICAO</span>
-                    <span class="text-3xl font-oswald leading-none">CBF</span>
-                </div>
-                <div class="px-5 py-3 flex flex-col items-center justify-center bg-white">
-                    <span class="text-[10px] uppercase font-bold leading-none mb-1 text-gray-400">Callsign</span>
-                    <span class="text-xl font-oswald text-blue-900 leading-none">NORTHERN</span>
-                </div>
-            </div>
+<div id="flight-tape">
+  <div class="param-box">
+    <div class="param-label">SPD (KT)</div>
+    <div id="spdVal" class="param-val">0</div>
+    <div id="vRefVal" class="param-sub">VR 140 / VAPP 134</div>
+  </div>
+  <div class="param-box">
+    <div class="param-label">ALT (FT)</div>
+    <div id="altVal" class="param-val">0</div>
+    <div id="raVal" class="param-sub">RA 0 FT</div>
+  </div>
+  <div class="param-box">
+    <div class="param-label">V/S (FPM)</div>
+    <div id="vsVal" class="param-val">0</div>
+    <div id="lawText" class="param-sub">FBW NORMAL</div>
+  </div>
+  <div class="param-box">
+    <div class="param-label">PITCH</div>
+    <div id="pitchVal" class="param-val">+0.0°</div>
+  </div>
+  <div class="param-box">
+    <div class="param-label">BANK</div>
+    <div id="bankVal" class="param-val">0.0°</div>
+  </div>
+  <div class="param-box">
+    <div class="param-label">HDG</div>
+    <div id="hdgVal" class="param-val">360°</div>
+  </div>
+</div>
 
-        </header>
+<div id="stick-zone">
+  <div id="knob"></div>
+</div>
 
-        <!-- MAIN CARD -->
-        <div class="bg-white retro-border p-8 md:p-12 mb-10 relative">
-            <!-- 右上角装饰 -->
-            <div class="absolute top-4 right-4 text-[10px] font-mono text-gray-300 text-right uppercase">
-                Document Ref: CBF-OPS-2024<br>
-                Status: Operational / Virtual
-            </div>
+<div id="thr-control">
+  <div id="thr-label">THR</div>
+  <input id="thr-slider" type="range" min="0" max="100" value="0">
+  <div id="thr-val">IDLE</div>
+</div>
 
-            <div class="space-y-10">
-                <div>
-                    <h2 class="text-3xl md:text-5xl font-bold text-gray-800 italic border-l-8 border-sky-400 pl-6">
-                        “翼展黑土，情系北方”
-                    </h2>
-                    <p class="mt-4 text-gray-500 font-medium tracking-[0.3em] uppercase text-xs ml-8">Legacy Spirit • Professional Flight Simulation</p>
-                </div>
+<div id="bottom-hint">左下侧杆：俯仰/滚转（松杆保持） · 右滑屏：方向舵 · 右下滑杆：油门</div>
 
-                <div class="grid md:grid-cols-2 gap-12 text-gray-600 leading-relaxed">
-                    <div class="space-y-4">
-                        <h3 class="text-blue-900 font-bold flex items-center gap-2 uppercase text-sm tracking-widest">
-                            <i class="fas fa-info-circle text-sky-500"></i> 关于我们
-                        </h3>
-                        <p class="text-sm border-t border-gray-100 pt-4 text-justify leading-relaxed">
-                            虚拟中国北方航空致力于在 VATSIM 网络中还原原中国北方航空的飞行韵味。我们不仅关注飞行技能，更注重民航文化的传承与 SOP 标准化作业。在这里，每一位机组人员都是北方精神的传递者。
-                        </p>
-                    </div>
-                    <div class="space-y-4">
-                        <h3 class="text-blue-900 font-bold flex items-center gap-2 uppercase text-sm tracking-widest">
-                            <i class="fas fa-plane-departure text-sky-500"></i> 运行概况
-                        </h3>
-                        <div class="grid grid-cols-2 gap-4 text-[11px] font-mono bg-slate-50 p-5 rounded-sm border border-gray-100">
-                            <div>
-                                <span class="block text-gray-400 mb-1">基地枢纽 / HUB</span>
-                                <span class="font-bold text-blue-900 text-sm">ZYTX / ZYTL / ZYHB</span>
-                            </div>
-                            <div>
-                                <span class="block text-gray-400 mb-1">主力机型 / FLEET</span>
-                                <span class="font-bold text-blue-900 text-sm">A321 / MD-82 / Y-7</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
 
-                <!-- ACTION: 加入按钮 -->
-                <div class="pt-8 border-t-2 border-dashed border-gray-200 flex flex-col md:flex-row items-center justify-between gap-8">
-                    <div class="flex items-center gap-6">
-                         <a href="https://qm.qq.com/q/Z9fy8sFfMI" 
-                            class="bg-blue-900 hover:bg-sky-600 text-white font-bold px-10 py-5 flex items-center gap-4 transition-all transform hover:-translate-y-1 shadow-lg group">
-                            <i class="fab fa-qq text-2xl group-hover:rotate-12 transition-transform"></i>
-                            <span class="text-xl">立即加入机组</span>
-                         </a>
-                    </div>
-                    
-                    <div class="flex flex-col items-end border-r-4 border-sky-400 pr-6">
-                        <p class="text-[10px] text-gray-400 uppercase font-bold tracking-[0.2em]">Official Recruitment Group</p>
-                        <p class="text-4xl font-oswald text-blue-900 leading-none mt-1">1093969411</p>
-                    </div>
-                </div>
-            </div>
-        </div>
+<script type="module">
+import * as THREE from 'three';
 
-        <!-- FOOTER: 资源与免责 -->
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div class="bg-white p-6 border-t-2 border-gray-200 shadow-sm">
-                <h4 class="font-bold text-blue-900 text-xs mb-2 uppercase italic tracking-widest">Livery Pack</h4>
-                <p class="text-[11px] text-gray-500 leading-relaxed">提供针对主流插件机型（Fenix, Leonardo, FlyByWire）的高度复刻机队涂装。</p>
-            </div>
-            <div class="bg-white p-6 border-t-2 border-gray-200 shadow-sm">
-                <h4 class="font-bold text-blue-900 text-xs mb-2 uppercase italic tracking-widest">Requirements</h4>
-                <p class="text-[11px] text-gray-500 leading-relaxed">须具备独立查阅航图及基础连线飞行能力，严格遵守 VATSIM 网络运行守则。</p>
-            </div>
-            <div class="bg-blue-900 p-6 text-white shadow-xl">
-                <h4 class="font-bold text-sky-300 text-[10px] mb-2 uppercase tracking-widest italic">Disclaimer</h4>
-                <p class="text-[9px] text-blue-100 opacity-70 leading-normal font-mono">
-                    THIS IS A VIRTUAL AIRLINE FOR FLIGHT SIMULATION ONLY. NO CONNECTION WITH REAL-WORLD ENTITIES.
-                </p>
-            </div>
-        </div>
+const DEG2RAD = Math.PI / 180;
+const RAD2DEG = 180 / Math.PI;
+const M_TO_FT = 3.28084;
+const KT_TO_MPS = 0.514444;
+const MPS_TO_FPM = 196.85;
 
-        <footer class="text-center py-16 opacity-30 flex flex-col items-center gap-4">
-            <!-- 底部再次引用 logo1.png 作为一个小的视觉收尾 -->
-            <img src="logo1.png" alt="" class="h-6 grayscale">
-            <p class="text-[9px] font-mono tracking-[0.8em] uppercase text-gray-600">Virtual China Northern Airlines • Established 2024</p>
-        </footer>
-    </div>
+// ---------- 1. 机型参数（简化训练模型，保留 A321 vs A330 手感差异） ----------
+const PROFILES = {
+  A321: {
+    name: 'ToLiss A321',
+    maxPitchRate: 0.25,
+    maxRollRate: 0.28,
+    pitchInertia: 10.5,
+    rollInertia: 11.5,
+    expo: 1.45,
+    vr: 140,
+    vapp: 134,
+    maxSpeed: 250,
+    accelKtPerSec: 8.5,
+    dragKtPerSec: 3.2,
+    groundPitchDeg: 1.5
+  },
+  A330: {
+    name: 'JAR A330',
+    maxPitchRate: 0.19,
+    maxRollRate: 0.23,
+    pitchInertia: 4.0,
+    rollInertia: 4.6,
+    expo: 1.62,
+    vr: 148,
+    vapp: 142,
+    maxSpeed: 265,
+    accelKtPerSec: 7.2,
+    dragKtPerSec: 2.8,
+    groundPitchDeg: 2.0
+  }
+};
 
+let profile = PROFILES.A321;
+
+// ---------- 2. 场景、跑道与驾驶舱相机 ----------
+const canvas = document.getElementById('canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'low-power' });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x09111a);
+scene.fog = new THREE.Fog(0x09111a, 180, 4200);
+
+// 驾驶舱视角 FOV
+const camera = new THREE.PerspectiveCamera(68, window.innerWidth / window.innerHeight, 0.2, 12000);
+
+// 大地网格（y = 0 为地面）
+const groundGrid = new THREE.GridHelper(12000, 120, 0x16382b, 0x0c1d17);
+groundGrid.position.y = 0;
+scene.add(groundGrid);
+
+// 跑道主体（沿 -Z 方向延伸 2600m，宽度 45m，中心线 x = 0）
+const runwayGroup = new THREE.Group();
+const rwLength = 2600;
+const rwWidth = 45;
+const rwGeo = new THREE.PlaneGeometry(rwWidth, rwLength);
+const rwMat = new THREE.MeshBasicMaterial({ color: 0x1b222c, side: THREE.DoubleSide });
+const rwMesh = new THREE.Mesh(rwGeo, rwMat);
+rwMesh.rotation.x = -Math.PI / 2;
+rwMesh.position.set(0, 0.03, -rwLength / 2 + 60);
+runwayGroup.add(rwMesh);
+
+// 跑道中线虚线与边线
+const lineMat = new THREE.MeshBasicMaterial({ color: 0xd8e2dc, side: THREE.DoubleSide });
+const edgeGeo = new THREE.PlaneGeometry(0.8, rwLength);
+const leftEdge = new THREE.Mesh(edgeGeo, lineMat);
+leftEdge.rotation.x = -Math.PI / 2;
+leftEdge.position.set(-rwWidth / 2 + 1.5, 0.05, -rwLength / 2 + 60);
+runwayGroup.add(leftEdge);
+
+const rightEdge = new THREE.Mesh(edgeGeo, lineMat);
+rightEdge.rotation.x = -Math.PI / 2;
+rightEdge.position.set(rwWidth / 2 - 1.5, 0.05, -rwLength / 2 + 60);
+runwayGroup.add(rightEdge);
+
+const dashGeo = new THREE.PlaneGeometry(1.1, 28);
+for (let z = -20; z > -rwLength + 40; z -= 60) {
+  const dash = new THREE.Mesh(dashGeo, lineMat);
+  dash.rotation.x = -Math.PI / 2;
+  dash.position.set(0, 0.05, z);
+  runwayGroup.add(dash);
+}
+
+// 接地标（Aiming Point 约距跑道头 300m 处）
+const aimGeo = new THREE.PlaneGeometry(5.5, 36);
+for (const side of [-1, 1]) {
+  const aim = new THREE.Mesh(aimGeo, lineMat);
+  aim.rotation.x = -Math.PI / 2;
+  aim.position.set(side * 8.5, 0.06, -300);
+  runwayGroup.add(aim);
+}
+
+// 进近下滑道引导线（从 5nm 处延伸到跑道接地标，3° 坡度）
+const approachLen = 9260;
+const glideTan = Math.tan(3 * DEG2RAD);
+const glideEndY = approachLen * glideTan;
+const glideGeo = new THREE.BufferGeometry().setFromPoints([
+  new THREE.Vector3(0, 0.5, -300),
+  new THREE.Vector3(0, glideEndY, -300 + approachLen)
+]);
+const glideLine = new THREE.Line(
+  glideGeo,
+  new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.35 })
+);
+runwayGroup.add(glideLine);
+
+scene.add(runwayGroup);
+
+// 飞机节点（相机挂在驾驶舱眼位，不渲染外部机翼遮挡视线）
+const aircraftGroup = new THREE.Group();
+aircraftGroup.rotation.order = 'YXZ';
+scene.add(aircraftGroup);
+
+const cockpitEyeOffset = new THREE.Vector3(0, 1.45, -0.3);
+
+// ---------- 3. 飞行状态 ----------
+const state = {
+  x: 0,
+  y: 0,           // 离地高度 (m)
+  z: 0,
+  pitch: 0,       // rad, 正=抬头
+  bank: 0,        // rad, 正=右倾
+  hdgDeg: 360,    // 0..360, 360/0 为正北 (-Z)
+  pitchRate: 0,
+  rollRate: 0,
+  rudder: 0,
+  speedKt: 0,
+  vsFpm: 0,
+  thrust: 0,      // 0..1
+  airborne: false,
+  lastTouchdownVs: null,
+  lastTouchdownOffsetM: null
+};
+
+const input = { pitch: 0, roll: 0, yaw: 0 };
+
+// ---------- 4. 场景快捷预设 ----------
+function setRunwayTakeoff() {
+  state.x = 0;
+  state.y = 0;
+  state.z = -15;
+  state.pitch = profile.groundPitchDeg * DEG2RAD;
+  state.bank = 0;
+  state.hdgDeg = 360;
+  state.pitchRate = 0;
+  state.rollRate = 0;
+  state.rudder = 0;
+  state.speedKt = 0;
+  state.vsFpm = 0;
+  state.airborne = false;
+  state.lastTouchdownVs = null;
+  state.lastTouchdownOffsetM = null;
+  setThrust(0.95);
+  document.getElementById('tdInfo').textContent = `加速至 VR ${profile.vr} kt 后拉杆离地`;
+}
+
+function setFiveNmApproach() {
+  const distM = 9260; // ~5 nm
+  const altM = distM * Math.tan(3 * DEG2RAD);
+  state.x = 0;
+  state.y = altM;
+  state.z = -300 + distM;
+  state.pitch = -2.2 * DEG2RAD;
+  state.bank = 0;
+  state.hdgDeg = 360;
+  state.pitchRate = 0;
+  state.rollRate = 0;
+  state.rudder = 0;
+  state.speedKt = profile.vapp;
+  state.vsFpm = -680;
+  state.airborne = true;
+  setThrust(0.45);
+  document.getElementById('tdInfo').textContent = `进近速度 VAPP ${profile.vapp} kt，30-50ft 收油门拉平`;
+}
+
+function levelWings() {
+  state.bank = 0;
+  state.rollRate = 0;
+  state.pitchRate = 0;
+  if (!state.airborne) {
+    state.pitch = profile.groundPitchDeg * DEG2RAD;
+  } else {
+    state.pitch = THREE.MathUtils.clamp(state.pitch, -5 * DEG2RAD, 15 * DEG2RAD);
+  }
+}
+
+// ---------- 5. 触控侧杆与油门 ----------
+let stickPointerId = null;
+let yawPointerId = null;
+let lastYawX = 0;
+
+const stickZone = document.getElementById('stick-zone');
+const knobEl = document.getElementById('knob');
+let stickCenter = { x: 0, y: 0 };
+const stickRadius = 62;
+
+function updateStickCenter() {
+  const r = stickZone.getBoundingClientRect();
+  stickCenter.x = r.left + r.width / 2;
+  stickCenter.y = r.top + r.height / 2;
+}
+updateStickCenter();
+
+function applyExpo(v, expo) {
+  const s = Math.sign(v);
+  const a = Math.abs(v);
+  if (a < 0.04) return 0;
+  const norm = (a - 0.04) / 0.96;
+  return s * Math.pow(norm, expo);
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  const x = e.clientX;
+  const y = e.clientY;
+  if (x < window.innerWidth * 0.48 && y > window.innerHeight * 0.42) {
+    if (stickPointerId === null) {
+      stickPointerId = e.pointerId;
+      canvas.setPointerCapture(e.pointerId);
+      updateStick(x, y);
+    }
+  } else if (x < window.innerWidth * 0.84) {
+    if (yawPointerId === null) {
+      yawPointerId = e.pointerId;
+      lastYawX = x;
+      canvas.setPointerCapture(e.pointerId);
+    }
+  }
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  if (e.pointerId === stickPointerId) {
+    updateStick(e.clientX, e.clientY);
+  } else if (e.pointerId === yawPointerId) {
+    const dx = e.clientX - lastYawX;
+    input.yaw = THREE.MathUtils.clamp(input.yaw - dx * 0.006, -1, 1);
+    lastYawX = e.clientX;
+  }
+});
+
+function updateStick(sx, sy) {
+  let dx = sx - stickCenter.x;
+  let dy = sy - stickCenter.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist > stickRadius) {
+    dx = (dx / dist) * stickRadius;
+    dy = (dy / dist) * stickRadius;
+  }
+  knobEl.style.transform = `translate3d(${dx}px, ${dy}px, 0)`;
+  input.roll = applyExpo(dx / stickRadius, profile.expo);
+  input.pitch = applyExpo(-dy / stickRadius, profile.expo);
+}
+
+function releaseStick(e) {
+  if (e.pointerId === stickPointerId) {
+    stickPointerId = null;
+    input.pitch = 0;
+    input.roll = 0;
+    knobEl.style.transform = 'translate3d(0px, 0px, 0)';
+  }
+  if (e.pointerId === yawPointerId) {
+    yawPointerId = null;
+    input.yaw = 0;
+  }
+}
+canvas.addEventListener('pointerup', releaseStick);
+canvas.addEventListener('pointercancel', releaseStick);
+
+const thrSlider = document.getElementById('thr-slider');
+const thrValEl = document.getElementById('thr-val');
+function setThrust(val) {
+  state.thrust = THREE.MathUtils.clamp(val, 0, 1);
+  thrSlider.value = Math.round(state.thrust * 100);
+  if (state.thrust < 0.04) thrValEl.textContent = 'IDLE';
+  else if (state.thrust > 0.9) thrValEl.textContent = 'TOGA';
+  else thrValEl.textContent = Math.round(state.thrust * 100) + '%';
+}
+thrSlider.addEventListener('input', (e) => {
+  setThrust(Number(e.target.value) / 100);
+});
+
+// ---------- 6. 物理步进（含起飞离地、空客 FBW 保持、下滑与接地） ----------
+const PITCH_MAX = 25 * DEG2RAD;
+const PITCH_MIN = -12 * DEG2RAD;
+const BANK_HOLD = 33 * DEG2RAD;
+const BANK_MAX = 67 * DEG2RAD;
+
+function physicsTick(dt) {
+  // 速度/推力演化
+  const targetSpd = state.thrust * profile.maxSpeed;
+  if (state.speedKt < targetSpd) {
+    state.speedKt = Math.min(targetSpd, state.speedKt + state.thrust * profile.accelKtPerSec * dt);
+  } else {
+    state.speedKt = Math.max(targetSpd, state.speedKt - profile.dragKtPerSec * dt);
+  }
+
+  // 俯仰通道（空客姿态保持 + 惯性）
+  let targetPitchRate = input.pitch * profile.maxPitchRate;
+  if (state.pitch > PITCH_MAX - 0.07 && targetPitchRate > 0) {
+    targetPitchRate *= Math.max(0, (PITCH_MAX - state.pitch) / 0.07);
+  } else if (state.pitch < PITCH_MIN + 0.07 && targetPitchRate < 0) {
+    targetPitchRate *= Math.max(0, (state.pitch - PITCH_MIN) / 0.07);
+  }
+  state.pitchRate += (targetPitchRate - state.pitchRate) * Math.min(1, profile.pitchInertia * dt);
+
+  // 滚转通道（33° 以内松杆保持坡度，超 33° 回弹至 33°）
+  let targetRollRate = input.roll * profile.maxRollRate;
+  if (Math.abs(input.roll) === 0 && Math.abs(state.bank) > BANK_HOLD) {
+    const excess = Math.abs(state.bank) - BANK_HOLD;
+    targetRollRate = -Math.sign(state.bank) * Math.min(0.24, excess * 1.8);
+  }
+  if (Math.abs(state.bank) > BANK_MAX - 0.1 && Math.sign(targetRollRate) === Math.sign(state.bank)) {
+    targetRollRate *= Math.max(0, (BANK_MAX - Math.abs(state.bank)) / 0.1);
+  }
+  state.rollRate += (targetRollRate - state.rollRate) * Math.min(1, profile.rollInertia * dt);
+
+  if (!state.airborne) {
+    // 地面滑跑阶段：机翼水平，抬头受地面限制（最大约 9.5° 防止擦尾）
+    state.bank *= Math.max(0, 1 - 12 * dt);
+    state.rollRate = 0;
+    state.pitch = THREE.MathUtils.clamp(
+      state.pitch + state.pitchRate * dt,
+      profile.groundPitchDeg * DEG2RAD,
+      9.5 * DEG2RAD
+    );
+
+    // 达到 VR 且带杆抬头则离地
+    if (state.speedKt >= profile.vr - 3 && state.pitch > 5.5 * DEG2RAD) {
+      state.airborne = true;
+    }
+  } else {
+    state.pitch = THREE.MathUtils.clamp(state.pitch + state.pitchRate * dt, PITCH_MIN, PITCH_MAX);
+    state.bank = THREE.MathUtils.clamp(state.bank + state.rollRate * dt, -BANK_MAX, BANK_MAX);
+  }
+
+  // 协调转弯 + 方向舵
+  const bankTurnRateDeg = Math.sin(state.bank) * 14.0;
+  state.rudder += (input.yaw * 12.0 - state.rudder) * Math.min(1, 8.0 * dt);
+  state.hdgDeg = (state.hdgDeg + (bankTurnRateDeg + state.rudder) * dt) % 360;
+  if (state.hdgDeg <= 0) state.hdgDeg += 360;
+
+  // 速度向量与位置更新
+  const speedMps = state.speedKt * KT_TO_MPS;
+  const hdgRad = -state.hdgDeg * DEG2RAD;
+  aircraftGroup.rotation.set(state.pitch, hdgRad, -state.bank, 'YXZ');
+
+  const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(aircraftGroup.quaternion);
+  const horizLen = Math.hypot(forward.x, forward.z) || 1e-5;
+  const horizDirX = forward.x / horizLen;
+  const horizDirZ = forward.z / horizLen;
+
+  if (!state.airborne) {
+    state.y = 0;
+    state.vsFpm = 0;
+    state.x += horizDirX * speedMps * dt;
+    state.z += horizDirZ * speedMps * dt;
+  } else {
+    // 坡度增大时升力垂直分量略降，拉平/低速时略有下沉倾向，贴近真实手感
+    const bankLiftFactor = Math.max(0.35, Math.cos(state.bank));
+    const speedLiftFactor = THREE.MathUtils.clamp((state.speedKt - 95) / 55, 0.3, 1.15);
+    const climbRateMps = speedMps * Math.sin(state.pitch) * bankLiftFactor * speedLiftFactor;
+    const sinkPenaltyMps = state.speedKt < profile.vapp - 8 ? (profile.vapp - 8 - state.speedKt) * 0.05 : 0;
+    const netVertMps = climbRateMps - sinkPenaltyMps;
+
+    state.vsFpm = netVertMps * MPS_TO_FPM;
+    state.y += netVertMps * dt;
+    state.x += horizDirX * speedMps * dt;
+    state.z += horizDirZ * speedMps * dt;
+
+    // 接地检测
+    if (state.y <= 0) {
+      state.y = 0;
+      state.airborne = false;
+      state.lastTouchdownVs = Math.round(state.vsFpm);
+      state.lastTouchdownOffsetM = state.x.toFixed(1);
+      state.pitch = THREE.MathUtils.clamp(state.pitch, profile.groundPitchDeg * DEG2RAD, 6.5 * DEG2RAD);
+      state.bank = 0;
+      state.rollRate = 0;
+      state.pitchRate = 0;
+      document.getElementById('tdInfo').textContent =
+        `接地 V/S: ${state.lastTouchdownVs} fpm | 中线偏差: ${state.lastTouchdownOffsetM} m`;
+    }
+  }
+
+  aircraftGroup.position.set(state.x, state.y, state.z);
+
+  // 驾驶舱相机位置与朝向
+  const eyeWorld = cockpitEyeOffset.clone().applyMatrix4(aircraftGroup.matrixWorld);
+  camera.position.copy(eyeWorld);
+  const lookTarget = eyeWorld.clone().add(forward.clone().multiplyScalar(80));
+  camera.up.set(0, 1, 0).applyQuaternion(aircraftGroup.quaternion);
+  camera.lookAt(lookTarget);
+
+  // 地面网格随飞机对齐（保持无限视距）
+  groundGrid.position.x = Math.round(state.x / 100) * 100;
+  groundGrid.position.z = Math.round(state.z / 100) * 100;
+}
+
+// ---------- 7. PFD 与遥测刷新 ----------
+const horizonGroup = document.getElementById('pfd-horizon-group');
+const spdEl = document.getElementById('spdVal');
+const vRefEl = document.getElementById('vRefVal');
+const altEl = document.getElementById('altVal');
+const raEl = document.getElementById('raVal');
+const vsEl = document.getElementById('vsVal');
+const pitchEl = document.getElementById('pitchVal');
+const bankEl = document.getElementById('bankVal');
+const hdgEl = document.getElementById('hdgVal');
+const phaseEl = document.getElementById('phaseText');
+const lawEl = document.getElementById('lawText');
+
+function updateHUD() {
+  const pitchDeg = state.pitch * RAD2DEG;
+  const bankDeg = state.bank * RAD2DEG;
+  const altFt = Math.round(state.y * M_TO_FT);
+  const vsRounded = Math.round(state.vsFpm / 10) * 10;
+
+  // PFD 姿态带移动（每度约 4px）
+  const pitchPx = pitchDeg * 4;
+  horizonGroup.style.transform = `rotate(${bankDeg.toFixed(1)}deg) translateY(${pitchPx.toFixed(1)}px)`;
+
+  spdEl.textContent = Math.round(state.speedKt);
+  vRefEl.textContent = `VR ${profile.vr} / VAPP ${profile.vapp}`;
+  altEl.textContent = altFt.toLocaleString();
+  raEl.textContent = altFt <= 2500 ? `RA ${altFt} FT` : 'BARO';
+  vsEl.textContent = (vsRounded > 0 ? '+' : '') + vsRounded;
+  vsEl.style.color = vsRounded < -900 ? '#ff6b6b' : (vsRounded < -400 ? '#ffcc00' : '#00ff88');
+
+  pitchEl.textContent = (pitchDeg >= 0 ? '+' : '') + pitchDeg.toFixed(1) + '°';
+  bankEl.textContent = (Math.abs(bankDeg) < 0.2 ? '' : (bankDeg > 0 ? 'R ' : 'L ')) + Math.abs(bankDeg).toFixed(1) + '°';
+  hdgEl.textContent = String(Math.round(state.hdgDeg) % 360 || 360).padStart(3, '0') + '°';
+
+  if (!state.airborne) {
+    phaseEl.textContent = state.speedKt > 5 ? 'RUNWAY ROLL' : 'ON RUNWAY';
+  } else if (altFt < 120 && state.vsFpm < 0) {
+    phaseEl.textContent = 'FINAL / FLARE';
+  } else if (state.vsFpm > 150) {
+    phaseEl.textContent = 'CLIMB';
+  } else {
+    phaseEl.textContent = 'APPROACH / CRUISE';
+  }
+
+  if (Math.abs(bankDeg) > 33.2) {
+    lawEl.textContent = 'BANK PROT >33°';
+    lawEl.style.color = '#ffcc00';
+  } else {
+    lawEl.textContent = 'FBW NORMAL';
+    lawEl.style.color = '#50d2ff';
+  }
+}
+
+// ---------- 8. 按钮绑定与主循环 ----------
+const btnA321 = document.getElementById('btn-a321');
+const btnA330 = document.getElementById('btn-a330');
+
+btnA321.addEventListener('click', () => {
+  profile = PROFILES.A321;
+  btnA321.classList.add('active');
+  btnA330.classList.remove('active');
+  vRefEl.textContent = `VR ${profile.vr} / VAPP ${profile.vapp}`;
+});
+
+btnA330.addEventListener('click', () => {
+  profile = PROFILES.A330;
+  btnA330.classList.add('active');
+  btnA321.classList.remove('active');
+  vRefEl.textContent = `VR ${profile.vr} / VAPP ${profile.vapp}`;
+});
+
+document.getElementById('btn-takeoff').addEventListener('click', setRunwayTakeoff);
+document.getElementById('btn-approach').addEventListener('click', setFiveNmApproach);
+document.getElementById('btn-level').addEventListener('click', levelWings);
+
+setRunwayTakeoff();
+
+let lastTime = performance.now();
+function animate(now) {
+  const dt = Math.min((now - lastTime) / 1000, 0.05);
+  lastTime = now;
+
+  physicsTick(dt);
+  updateHUD();
+  renderer.render(scene, camera);
+  requestAnimationFrame(animate);
+}
+requestAnimationFrame(animate);
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  updateStickCenter();
+});
+</script>
 </body>
 </html>
